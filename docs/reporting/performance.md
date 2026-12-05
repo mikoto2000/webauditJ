@@ -32,3 +32,13 @@ java -Xmx1g -cp '.build/report-benchmark;target/webauditJ.jar' io.github.mikoto2
 ```
 
 Unixではclasspath区切りを`;`から`:`に変更する。ツールはOSの新規temporary directoryを作成し、自身の作った合成入力と出力だけを含有範囲確認後に削除する。sampler/JMX/file stat自体の負荷も含む。入力hashや資源制限は改変の完全なロックや任意の敵対的入力への時間制限を保証しない。
+
+## CLI の計測
+
+Windows と Python 3.11 以降で、ビルドした JAR とログを指定して実行します。最後の引数は通常解析で `analysis`、レポート一式で `bundle` です。出力先には新規ディレクトリを指定します。
+
+```powershell
+python tools/measure-report-cli.py target/webauditJ.jar examples/sample.log measure-java bundle
+```
+
+`measurement.json` に入力とJARのSHA-256、経過時間、プロセスのピークメモリ、一時記録の観測最大容量、CSV行数・容量、終了コードとマニフェストの状態を記録します。Kyoushi Scenario 1 の入力再現手順と Go v2.3.0 の実測値は[移植元の計測記録](https://github.com/mikoto2000/webaudit/blob/v2.3.1/docs/reporting/kyoushi-cli-baseline.md)を参照してください。

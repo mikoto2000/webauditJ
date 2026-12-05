@@ -1,0 +1,1 @@
+<!doctype html><html lang="${r.metadata.language}"><meta charset="utf-8"><title>WebAuditJ</title><h1>WebAuditJ</h1><p><a href="executive-summary.html">${l("幹部向け報告", "Executive report")}</a> · <a href="technical-report.html">${l("技術者向け報告", "Technical report")}</a> · <a href="manifest.json">${t("Manifest")}</a></p></html>

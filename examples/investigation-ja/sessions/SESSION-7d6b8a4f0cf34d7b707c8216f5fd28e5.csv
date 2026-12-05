@@ -1,0 +1,2 @@
+timestamp,relation,method,request_uri,status_code,source_file,source_line,request_id,source_ip,user_agent,direct_target_ids,related_target_ids
+2026-11-01T00:00:10Z,direct,GET,/?id=UNION%20SELECT%20password,500,F:\project\webauditJ\examples\sample.log,5,REQ-5f95cd089487c6efa5892e119b001731,192.0.2.20,BrowserB,WA-e209a83ef4765316,DET-477f2cd524014e5368cfb1e0bb6dfe4f

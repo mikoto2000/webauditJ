@@ -313,6 +313,7 @@ final class BundleAudience {
 
   static String templateSource(String name) throws IOException {
     String source = resource(name).replaceFirst("^<#ftl[^>]*>\\s*", "");
+    source = source.replace("<#include \"csv-coverage.ftlh\">", resource("csv-coverage.ftlh"));
     int start = source.indexOf("<!doctype html>");
     if (start <= 0) return source;
     return "<!doctype html>\n"
@@ -465,6 +466,10 @@ final class BundleAudience {
     view.put("decision_support", d);
     var model = new HashMap<String, Object>();
     model.put("r", BundleHTML.safe(view));
+    model.put("executive", executive);
+    var tr = new ReportLanguage(lang);
+    model.put("t", (TemplateMethodModelEx) args -> tr.text(BundleHTML.string(args.getFirst())));
+    BundlePresentation.inputSummaries(model, report);
     model.put(
         "entries",
         (TemplateMethodModelEx)
@@ -591,56 +596,7 @@ final class BundleAudience {
         });
   }
 
-  void write(BundleWriter w) throws IOException {
-    w.json("data/decision-support.json", decision);
-    w.json("data/investigation-plan.json", plan);
-    w.json(
-        "data/analysis.json",
-        Json.map(
-            "schema",
-            "webaudit/analysis-summary-1",
-            "status",
-            report.get("status"),
-            "complete",
-            report.get("complete"),
-            "count_quality",
-            report.get("count_quality"),
-            "summary",
-            report.get("summary"),
-            "statistics",
-            report.get("statistics"),
-            "full_report",
-            "../report.json"));
-    w.json("data/findings.json", cases);
-    w.json("data/risks.json", risks);
-    w.json(
-        "data/recommendations.json",
-        Json.map("recommendations", report.get("recommendations"), "actions", actions));
-    var evidence = new LinkedHashMap<String, Object>();
-    cases.forEach(c -> evidence.put(Json.string(c.get("id")), c.get("evidence_refs")));
-    w.json("evidence/source-references.json", evidence);
-    w.json(
-        "risk-rules.json",
-        Json.map(
-            "version",
-            RULES,
-            "response_rules",
-            decision.get("response_rules"),
-            "common_escalation_condition",
-            decision.get("common_escalation_condition"),
-            "common_if_deferred",
-            decision.get("common_if_deferred"),
-            "escalation_fallback",
-            "Use common_escalation_condition when a profile has no specific criteria",
-            "priority_rule",
-            "possible_success or severity high/critical => high; medium => medium; otherwise low;"
-                + " independent detections unassessed",
-            "profiles",
-            content.get("profiles"),
-            "profile_precedence",
-            "resource, authentication, processing, data, availability; otherwise review",
-            "impact",
-            "conditional; never organization-specific probability or verified harm"));
+  void writeCSVs(BundleWriter w) throws IOException {
     csv(
         w,
         "risk-register.csv",
@@ -697,6 +653,58 @@ final class BundleAudience {
             "completion_condition",
             "status"),
         actions);
+  }
+
+  void write(BundleWriter w) throws IOException {
+    w.json("data/decision-support.json", decision);
+    w.json("data/investigation-plan.json", plan);
+    w.json(
+        "data/analysis.json",
+        Json.map(
+            "schema",
+            "webaudit/analysis-summary-1",
+            "status",
+            report.get("status"),
+            "complete",
+            report.get("complete"),
+            "count_quality",
+            report.get("count_quality"),
+            "summary",
+            report.get("summary"),
+            "statistics",
+            report.get("statistics"),
+            "full_report",
+            "../report.json"));
+    w.json("data/findings.json", cases);
+    w.json("data/risks.json", risks);
+    w.json(
+        "data/recommendations.json",
+        Json.map("recommendations", report.get("recommendations"), "actions", actions));
+    var evidence = new LinkedHashMap<String, Object>();
+    cases.forEach(c -> evidence.put(Json.string(c.get("id")), c.get("evidence_refs")));
+    w.json("evidence/source-references.json", evidence);
+    w.json(
+        "risk-rules.json",
+        Json.map(
+            "version",
+            RULES,
+            "response_rules",
+            decision.get("response_rules"),
+            "common_escalation_condition",
+            decision.get("common_escalation_condition"),
+            "common_if_deferred",
+            decision.get("common_if_deferred"),
+            "escalation_fallback",
+            "Use common_escalation_condition when a profile has no specific criteria",
+            "priority_rule",
+            "possible_success or severity high/critical => high; medium => medium; otherwise low;"
+                + " independent detections unassessed",
+            "profiles",
+            content.get("profiles"),
+            "profile_precedence",
+            "resource, authentication, processing, data, availability; otherwise review",
+            "impact",
+            "conditional; never organization-specific probability or verified harm"));
     for (boolean high : List.of(false, true)) {
       var selected =
           cases.stream()

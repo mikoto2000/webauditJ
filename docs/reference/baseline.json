@@ -3,9 +3,10 @@
   "commit": "95148ba4e22d9001d34fbb0e4d59f072efd3e95c",
   "files": {
     "corpus-golden.json": {
-      "sha256": "aaf376de8162d44e23fec75237ee0e9464d8ba4b55a3b91c8f7e9e82f2b68e63",
+      "sha256": "170ef66bbaec606d9ca847059c277c2551e6e7c4986a47a202a6e86217036eac",
       "cases": 71,
-      "commit": "a26ee0ff1e1bb3d5c88979cf6c0854898f3e5459"
+      "commit": "a26ee0ff1e1bb3d5c88979cf6c0854898f3e5459",
+      "text_update_commit": "4797efde4ac76a4b42719dc87165f5246d6fd114"
     },
     "detection-golden.json": {
       "sha256": "7ca8122845cffbc6a64ba65e67bc3f664ea551da21bb0c01de36bd13a4233405",
@@ -16,9 +17,10 @@
       "cases": 1321
     },
     "upstream-golden.json": {
-      "sha256": "03e40389fc2b8b9e0d18b198a9aa9495d02eab8cdac47b2196a971a6903e86d1",
+      "sha256": "78ec3c0ec309a2afbea41416e21ed25c2993232d88eeabe3651047bd9688c59d",
       "cases": 107,
-      "commit": "a26ee0ff1e1bb3d5c88979cf6c0854898f3e5459"
+      "commit": "a26ee0ff1e1bb3d5c88979cf6c0854898f3e5459",
+      "text_update_commit": "4797efde4ac76a4b42719dc87165f5246d6fd114"
     },
     "investigation-golden.json": {
       "sha256": "42d07d2ef5470954842b92c5e0500041eefb823d7dd4b71fcdcd2d0ee5df0a7d",
@@ -31,14 +33,16 @@
       "commit": "96e3c8a3148d1684d60abac22d3aa2939354e891"
     },
     "audience-ja-golden.json": {
-      "sha256": "6c3198fb51bed23a6814376712ffd06b3dcee9590bb7c62191c1b0a692713495",
+      "sha256": "e61e4417507c327509e9f6df7bc870555750fd9f3d8d7c0eef0026247de951e2",
       "commit": "96b3697118495aec9948b98d9c47cab9aad65eb6",
-      "cases": 12
+      "cases": 12,
+      "text_update_commit": "4797efde4ac76a4b42719dc87165f5246d6fd114"
     },
     "audience-en-golden.json": {
-      "sha256": "41e20a0872cdb33d3a9d802be880315589d562fe0f7bce03385e382940bdedf1",
+      "sha256": "65f8f0c02de1c22297108d297762b697844f25067036ca45736b5af2ea57714d",
       "commit": "96b3697118495aec9948b98d9c47cab9aad65eb6",
-      "cases": 12
+      "cases": 12,
+      "text_update_commit": "4797efde4ac76a4b42719dc87165f5246d6fd114"
     }
   },
   "main_port_commit": "a26ee0ff1e1bb3d5c88979cf6c0854898f3e5459",
