@@ -4,7 +4,7 @@
 
 出力レポート例：[日本語](examples/investigation-ja/index.html) / [English](examples/investigation-en/index.html)
 
-最新リリース: [v2.3.1](https://github.com/mikoto2000/webauditJ/releases/tag/v2.3.1)。変更点は [リリースノート](docs/releases/v2.3.1.md)を参照してください。
+最新リリース: [v2.3.2](https://github.com/mikoto2000/webauditJ/releases/tag/v2.3.2)。変更点は [リリースノート](docs/releases/v2.3.2.md)を参照してください。
 
 HTTP サーバーのログをオフラインで調査する Java 版 WebAudit。Go 版の `95148ba4e22d9001d34fbb0e4d59f072efd3e95c` を基準に、独自検知、Hub/Aura 互換検知、事案の関連付け、GeoIP/ASN 補足情報と DB 管理を移植しています。
 
@@ -127,9 +127,9 @@ java -jar target/webauditJ.jar access.log --report-dir report --lang ja --system
 
 新規ディレクトリを排他的に作成するバッチ専用モードです。11章構成の日英HTML、原本来歴・入力別診断・manifest・全調査観点カバレッジ・全件証跡・全アクセス統計・事案別調査案内を生成します。[移植設計](docs/reporting/design.md)と[要求対応表](docs/reporting/traceability.md)を参照してください。
 
-任意metadataは`--report-title`、`--system-name`、`--investigation-background`、`--investigation-purpose`、`--investigator`。`--lang ja|en`を選択できます。`-o`/`--format`とは排他です。既存の単一ファイル出力は維持します。`--max-spool-bytes`、`--max-report-bytes`は各既定1 GiBです。原本SHA-256はgzipを含む保存bytesの前後照合で、元ログは変更しません。生成失敗時のINCOMPLETE marker付き出力は完成報告書として扱わないでください。現段階の証跡には元ログと同等の機密性があります。
+任意metadataは`--report-title`、`--system-name`、`--investigation-background`、`--investigation-purpose`、`--investigator`。`--lang ja|en`を選択できます。`-o`/`--format`とは排他です。既存の単一ファイル出力は維持します。`--report-dir` の成果物合計に既定の容量上限はありません。一時スプール（`--max-spool-bytes`）と単一 HTML の成果物上限はそれぞれ既定で 1 GiB です。原本SHA-256はgzipを含む保存bytesの前後照合で、元ログは変更しません。生成失敗時のINCOMPLETE marker付き出力は完成報告書として扱わないでください。現段階の証跡には元ログと同等の機密性があります。
 
-出力上限に達した部分レポートでは、両HTMLとマニフェストでCSVごとの収録範囲を確認できます。技術者向け画面からは、直接検出と前後のアクセスを同じセッションの原本行までたどれます。[出力仕様](docs/reporting/output.md)・[セッションの収録条件](docs/session-evidence.md)
+従来どおりレポート一式を 1 GiB に収めるには `--max-report-bytes 1073741824` を指定してください。出力上限に達した部分レポートでは、両HTMLとマニフェストでCSVごとの収録範囲を確認できます。技術者向け画面からは、直接検出と前後のアクセスを同じセッションの原本行までたどれます。[出力仕様](docs/reporting/output.md)・[セッションの収録条件](docs/session-evidence.md)
 
 
 `analysis-rules.csv`は全既存の独自署名・行動/統計・Hub・Aura・地理相関の条件と必要項目を出力します。`analysis-coverage.csv`と共通JSONは、検出有無と評価の完全性を別に保持し、未対応/未実施/評価不能/部分評価/検出あり/検出なしを区別します。本文専用攻撃とIP reputationは未対応として残します。統計母数不足やログ項目欠損を無検出と混同しません。保持された検出への直接/関連requestを一意に関連付けます。Geo context等、確定できない件数は空欄/nullです。
@@ -155,7 +155,7 @@ spool上限に達しても既存解析を継続し、全件証跡と該当集計
 
 出力一覧・数え方・制限は[利用方法と出力契約](docs/reporting/output.md)、実測結果は[性能と資源使用量](docs/reporting/performance.md)を参照してください。[日本語サンプル](examples/investigation-ja/report.html)と[English sample](examples/investigation-en/report.html)には同じ入力から生成したJSON/CSV/manifestも付属します。
 
-`--verbose` は stderr に入力ファイルのプログレスバーと読み取り行数を表示します。単一の大きなファイルでも行数は約100ms間隔で更新します。バーは列挙したファイルの処理済み数（重複除外・読み取り失敗を含む）で、解析やレポート生成全体の成功率ではありません。gzip、ディレクトリ、`--report-dir` にも対応します。完了時は改行し、通常レポートのファイル別診断は従来どおり表示します。stdout のレポート形式は変わりません。Go 版 [PR #39](https://github.com/mikoto2000/webaudit/pull/39) の表示仕様を移植しています。
+バッチ解析では、標準エラーが対話端末のとき、処理済みファイル数と読み取り行数を既定で表示します。`--report-dir` では CSV の書き出し、HTML の生成、マニフェストの作成など、現在の工程と経過時間も表示します。`--no-progress` または標準エラーのリダイレクトで進捗を抑止できます。`--verbose` を指定すると、進捗表示の有無にかかわらずファイル別診断が標準エラーに出ます。
 
 
 `--report-dir` は幹部向け `executive-summary.html`、技術者向け `technical-report.html`、二次調査の依頼Markdown・構造化計画・共通仕様書・HTML/CSSテンプレートも出力します。`index.html` から開いてください。詳細は[幹部・技術者向けレポート](docs/reporting/audience-reports.md)を参照してください。依頼文の生成だけを行い、資料収集・LLM呼出し・調査実行は行いません。

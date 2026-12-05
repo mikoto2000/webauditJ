@@ -45,7 +45,7 @@ Request IDは原本の正規化済みパス由来FILE-IDと元行番号から生
 
 ## 上限と機密性
 
-既定の`--max-spool-bytes`と`--max-report-bytes`は各1 GiB。前者は全観測snapshotのprivate JSONL一時ファイル、後者は成果物合計。既存max-line/file/keys/findings/evidenceも適用する。全件CSVはメモリに全件を載せず、一時ファイルを逐次再生して出す。入力を再走査して元証跡を再生成しない。spool上限では解析と全アクセス統計を継続し、全件証跡と不審集計を下限扱いにする。
+一時スプール（非公開の観測記録 JSONL）の `--max-spool-bytes` は既定で 1 GiB。レポート一式の成果物合計には既定の上限を設けない。従来の 1 GiB 上限を使う場合は `--max-report-bytes 1073741824` を指定する。単一 HTML の成果物上限は既定で 1 GiB。既存max-line/file/keys/findings/evidenceも適用する。全件CSVはメモリに全件を載せず、一時ファイルを逐次再生して出す。入力を再走査して元証跡を再生成しない。spool上限では解析と全アクセス統計を継続し、全件証跡と不審集計を下限扱いにする。
 
 HTMLは事案/独立検出各100件、coverage/rule各1000件、ランキング20–30行、timeline120区間などに制限する。別紙は保持された全件を扱い、全体上限・一時ファイル上限・事案/keys上限による不完全性は隠さない。URI例は8件、各1024文字、methodは64種類、case timelineは64区間。その他bucket、切詰め、ユニーク数の下限を表示する。
 

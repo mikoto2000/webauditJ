@@ -1,16 +1,20 @@
 package io.github.mikoto2000.webaudit;
 
 import java.io.*;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
-import java.nio.channels.FileChannel;
 import java.util.*;
+import java.util.function.Consumer;
 import org.apache.commons.csv.*;
 
 /** Exclusive artifact creation with one shared byte budget, including manifest. */
 final class BundleWriter {
+  private static final CSVFormat CSV = CSVFormat.DEFAULT.builder().setRecordSeparator("\n").get();
+
   final Path dir;
   final long limit;
+  private final Consumer<String> progress;
   long used;
   boolean maskSecrets = true;
   final List<String> files = new ArrayList<>();
@@ -18,9 +22,14 @@ final class BundleWriter {
   final List<CsvFile> csvFiles = new ArrayList<>();
   final List<Map<String, Object>> measured = new ArrayList<>();
 
-  BundleWriter(Path dir, long limit) {
+  BundleWriter(Path dir, long limit, Consumer<String> progress) {
+    this.progress = progress;
     this.dir = dir;
     this.limit = limit;
+  }
+
+  void stage(String name) {
+    if (progress != null) progress.accept(name);
   }
 
   @FunctionalInterface
@@ -69,7 +78,8 @@ final class BundleWriter {
 
               @Override
               public void write(byte[] b, int offset, int size) throws IOException {
-                if (size > limit - used) throw new IOException("Report output byte limit reached");
+                if (limit > 0 && size > limit - used)
+                  throw new IOException("Report output byte limit reached");
                 target.write(b, offset, size);
                 used += size;
               }
@@ -172,10 +182,33 @@ final class BundleWriter {
     }
   }
 
+  private void maskRow(List<String> header, String[] cells, String[] safe) {
+    for (int i = 0; i < safe.length; i++)
+      safe[i] = Reports.csvSafe(BundleMask.csv(cells[i], header.get(i), maskSecrets));
+  }
+
   void csv(String name, List<String> header, Rows rows) throws IOException {
+    if (limit == 0) {
+      write(
+          name,
+          out -> {
+            var buffer = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8));
+            var csv = new CSVPrinter(buffer, CSV);
+            var safe = new String[header.size()];
+            csv.printRecord(header);
+            rows.accept(
+                cells -> {
+                  if (cells.length != header.size())
+                    throw new IOException("Incorrect CSV field count in " + name);
+                  maskRow(header, cells, safe);
+                  csv.printRecord((Object[]) safe);
+                });
+            csv.flush();
+          });
+      return;
+    }
     var buffer = new StringBuilder();
-    var encoder =
-        new CSVPrinter(buffer, CSVFormat.DEFAULT.builder().setRecordSeparator("\n").get());
+    var encoder = new CSVPrinter(buffer, CSV);
     encoder.printRecord(header);
     byte[] headerBytes = buffer.toString().getBytes(StandardCharsets.UTF_8);
     makeRoom(headerBytes.length);
@@ -195,8 +228,7 @@ final class BundleWriter {
                 if (cells.length != header.size())
                   throw new IOException("Incorrect CSV field count in " + name);
                 if (file.end.rows + 1 != file.total) return;
-                for (int i = 0; i < safe.length; i++)
-                  safe[i] = Reports.csvSafe(BundleMask.csv(cells[i], header.get(i), maskSecrets));
+                maskRow(header, cells, safe);
                 buffer.setLength(0);
                 encoder.printRecord((Object[]) safe);
                 byte[] data = buffer.toString().getBytes(StandardCharsets.UTF_8);
@@ -221,7 +253,13 @@ final class BundleWriter {
     for (String name : files) {
       Path path = dir.resolve(name);
       result.add(
-          Json.map("path", name, "sha256", Bundle.hash(path, limit), "bytes", Files.size(path)));
+          Json.map(
+              "path",
+              name,
+              "sha256",
+              Bundle.hash(path, limit == 0 ? Long.MAX_VALUE : limit),
+              "bytes",
+              Files.size(path)));
     }
     return result;
   }

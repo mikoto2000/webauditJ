@@ -65,6 +65,8 @@ class StandaloneReportTest {
           assertFalse(decoded.contains("TOPSECRET"));
           if (decoded.contains("\"schema\" : \"webaudit/investigation-1\"")) {
             var report = Json.object(decoded);
+            assertEquals(
+                1L << 30, Json.number(Json.obj(report.get("settings")).get("max_output_bytes")));
             assertEquals(1, Json.number(Json.obj(report.get("analysis")).get("requests")));
             for (var finding : Json.rows(Json.obj(report.get("analysis")).get("findings")))
               assertTrue(page.contains("id=\"" + finding.get("id") + "\""));

@@ -70,7 +70,7 @@ public final class Bundle {
     return HexFormat.of().formatHex(hash.digest());
   }
 
-  static Map<String, Object> settings(Options o, BundleOptions b) {
+  static Map<String, Object> settings(Options o, BundleOptions b, long outputLimit) {
     return Json.map(
         "parser",
         o.logRegex.isEmpty() ? "auto" : "custom-regex",
@@ -97,7 +97,7 @@ public final class Bundle {
         "max_spool_bytes",
         b.maxSpoolBytes,
         "max_output_bytes",
-        b.maxOutputBytes,
+        outputLimit,
         "language",
         b.language,
         "recorded_peer",
@@ -137,6 +137,12 @@ public final class Bundle {
 
   public static Map<String, Object> generate(
       List<Path> paths, Path target, Options o, BundleOptions b) throws IOException {
+    return generate(paths, target, o, b, b.maxOutputBytes);
+  }
+
+  static Map<String, Object> generate(
+      List<Path> paths, Path target, Options o, BundleOptions b, long outputLimit)
+      throws IOException {
     Objects.requireNonNull(o);
     Objects.requireNonNull(b);
     if (!Set.of("ja", "en").contains(b.language)) throw new IOException("--lang must be ja or en");
@@ -145,7 +151,7 @@ public final class Bundle {
         || o.maxLineBytes < 1
         || o.maxFileBytes < 1
         || o.maxEvidenceBytes < 1
-        || b.maxOutputBytes < 1
+        || outputLimit < 0
         || b.maxSpoolBytes < 1) throw new IOException("Invalid bundle resource limits");
     if (paths.size() > o.maxKeys)
       throw new IOException("Explicit input path limit exceeded (max-keys)");
@@ -170,7 +176,7 @@ public final class Bundle {
           "Report generation is incomplete. Do not treat these artifacts as completed.\n"
               .getBytes(StandardCharsets.UTF_8));
     }
-    var writer = new BundleWriter(target, b.maxOutputBytes);
+    var writer = new BundleWriter(target, outputLimit, o.reportProgress);
     writer.maskSecrets = !b.includeSensitiveEvidence;
     var capture = new BundleCapture(o);
     try (var spool = new RequestSpool(target, b.maxSpoolBytes)) {
@@ -187,6 +193,7 @@ public final class Bundle {
         o.bundle = previous;
         o.retainUpstreamEvidence = retained;
       }
+      writer.stage("Preparing report");
       for (String warning : b.warnings) Engine.warn(analysis, warning);
       boolean complete = !Json.bool(analysis.get("partial"));
       var inventory = new ArrayList<Map<String, Object>>();
@@ -221,13 +228,13 @@ public final class Bundle {
               "schema",
               "webaudit/investigation-1",
               "metadata",
-              b.map(),
+              b.map(outputLimit),
               "started_at",
               started,
               "finished_at",
               Times.instant(o.clock.instant()),
               "settings",
-              settings(o, b),
+              settings(o, b, outputLimit),
               "inventory",
               inventory,
               "analysis",
@@ -239,6 +246,7 @@ public final class Bundle {
               "count_quality",
               complete ? "exact" : "lower_bound");
       capture.coverage.build(report);
+      writer.stage("Writing CSV files");
       capture.requests.export(writer, report);
       var statistics = capture.statistics.model(report);
       report.put("statistics", statistics);
@@ -405,7 +413,7 @@ public final class Bundle {
     boolean limited = writer.csvFiles.stream().anyMatch(BundleWriter.CsvFile::truncated);
     boolean compact = false;
     long headers = writer.csvFiles.stream().mapToLong(BundleWriter.CsvFile::headerBytes).sum();
-    while (true) {
+    while (writer.limit > 0) {
       if (limited) {
         report.put("output_limited", true);
         if (!"failed".equals(report.get("status"))) report.put("status", "partial");
@@ -424,7 +432,8 @@ public final class Bundle {
         manifest.put("output_limited", true);
         manifest.put("complete", false);
       }
-      var measure = new BundleWriter(null, Long.MAX_VALUE);
+      writer.stage("Sizing report documents");
+      var measure = new BundleWriter(null, 0, null);
       documents(measure, report, audience, compact);
       var artifacts = new ArrayList<Map<String, Object>>();
       for (var csv : writer.csvFiles)
@@ -439,7 +448,9 @@ public final class Bundle {
         manifest.put("compact_html", true);
       } else writer.makeRoom(measure.used);
     }
+    writer.stage("Generating HTML and supporting files");
     documents(writer, report, audience, compact);
+    writer.stage("Verifying artifacts and writing manifest");
     manifest.put("artifacts", writer.artifacts());
     writer.json("manifest.json", manifest);
   }

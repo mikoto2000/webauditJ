@@ -23,7 +23,11 @@ final class StandaloneReport {
             : Files.createTempDirectory("webauditJ-standalone-");
     try {
       Path target = temporary.resolve("report");
-      var common = Bundle.generate(paths, target, options, bundle);
+      long limit =
+          bundle.maxOutputBytes == 0
+              ? BundleOptions.DEFAULT_STANDALONE_LIMIT
+              : bundle.maxOutputBytes;
+      var common = Bundle.generate(paths, target, options, bundle, limit);
       if (Json.bool(common.get("output_limited")))
         throw new IOException(
             "Standalone report byte limit exceeded; use --report-dir for a partial report");
@@ -31,7 +35,7 @@ final class StandaloneReport {
           embed(
               Files.readString(target.resolve("technical-report.html")),
               target,
-              bundle.maxOutputBytes,
+              limit,
               bundle.language);
       return new Result(Json.obj(common.get("analysis")), page);
     } finally {

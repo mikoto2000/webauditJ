@@ -13,27 +13,37 @@ class InputProgressTest {
   @TempDir Path dir;
 
   @Test
-  void verboseProgressStaysOnStderrIncludingBundles() throws Exception {
+  void terminalAndNoProgressControlProgressIndependentlyOfVerboseDiagnostics() throws Exception {
     Path input = dir.resolve("a.log");
     Files.writeString(input, CorrelatorTest.event(0, 404).raw + "\n");
-    for (boolean bundle : List.of(false, true)) {
-      for (boolean verbose : List.of(false, true)) {
-        var args = new ArrayList<>(List.of(input.toString()));
-        if (bundle)
-          args.addAll(List.of("--report-dir", dir.resolve("bundle-" + verbose).toString()));
-        else args.addAll(List.of("--format", "json"));
-        if (verbose) args.add("--verbose");
-        var out = new StringWriter();
-        var err = new StringWriter();
-        assertEquals(0, run(args, out, err), err.toString());
-        assertEquals(verbose, err.toString().contains("Input files ["));
-        if (verbose) {
-          assertTrue(err.toString().contains("0/1 files, 0 lines"), err.toString());
-          assertTrue(err.toString().contains("1/1 files, 1 lines\n"), err.toString());
-        }
-        if (!bundle) assertEquals("webaudit/2", Json.object(out.toString()).get("schema"));
-      }
-    }
+    int trial = 0;
+    for (boolean bundle : List.of(false, true))
+      for (boolean terminal : List.of(false, true))
+        for (boolean disabled : List.of(false, true))
+          for (boolean verbose : List.of(false, true)) {
+            var args = new ArrayList<>(List.of(input.toString()));
+            if (bundle)
+              args.addAll(List.of("--report-dir", dir.resolve("bundle-" + trial++).toString()));
+            else args.addAll(List.of("--format", "json"));
+            if (verbose) args.add("--verbose");
+            if (disabled) args.add("--no-progress");
+            var out = new StringWriter();
+            var err = new StringWriter();
+            assertEquals(0, run(args, out, err, terminal), err.toString());
+            String log = err.toString();
+            boolean progress = terminal && !disabled;
+            assertEquals(progress, log.contains("Input files ["), log);
+            assertEquals(verbose, log.contains("a.log: 1 parsed, 0 unparsed"), log);
+            assertEquals(bundle && progress, log.contains("Writing CSV files (0s elapsed)"), log);
+            assertEquals(
+                bundle && progress,
+                log.contains("Verifying artifacts and writing manifest ("),
+                log);
+            assertFalse(log.contains("Sizing report documents"), log);
+            assertFalse(out.toString().contains("Input files ["));
+            if (progress) assertTrue(log.contains("1/1 files, 1 lines\n"), log);
+            if (!bundle) assertEquals("webaudit/2", Json.object(out.toString()).get("schema"));
+          }
   }
 
   @Test
@@ -43,19 +53,24 @@ class InputProgressTest {
       Files.writeString(input, content);
       var err = new StringWriter();
       assertEquals(
-          content.isEmpty() ? 0 : 1,
-          run(List.of(input.toString(), "--verbose"), new StringWriter(), err));
+          content.isEmpty() ? 0 : 1, run(List.of(input.toString()), new StringWriter(), err, true));
       assertTrue(err.toString().contains("1/1 files,"), err.toString());
     }
     var err = new StringWriter();
     Path empty = Files.createDirectory(dir.resolve("empty"));
-    assertEquals(1, run(List.of(empty.toString(), "--verbose"), new StringWriter(), err));
+    assertEquals(1, run(List.of(empty.toString()), new StringWriter(), err, true));
     assertTrue(err.toString().contains("0/0 files, 0 lines\n"), err.toString());
   }
 
-  private int run(List<String> args, Writer out, Writer err) {
+  private int run(List<String> args, Writer out, Writer err, boolean terminal) {
     return Main.run(
-        args.toArray(String[]::new), out, err, Map.of("XDG_DATA_HOME", dir.toString()), null, null);
+        args.toArray(String[]::new),
+        out,
+        err,
+        Map.of("XDG_DATA_HOME", dir.toString(), "LOCALAPPDATA", dir.toString()),
+        null,
+        null,
+        terminal);
   }
 
   @Test
