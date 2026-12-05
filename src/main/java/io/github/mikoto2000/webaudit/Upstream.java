@@ -14,6 +14,7 @@ final class Upstream {
   private final Map<String, Bucket> buckets = new HashMap<>();
   private final Map<String, Suppression> blocked = new HashMap<>();
   private final AuraSignatures aura;
+  private final SourceMatcher matcher = new SourceMatcher();
   private long observed;
   private int distinctCount;
 
@@ -121,7 +122,7 @@ final class Upstream {
     aura.observe(e);
     View view = view(e);
     for (var r : RULES) {
-      if (!Json.bool(r.get("supported")) || !matches(r, e, view)) continue;
+      if (!Json.bool(r.get("supported")) || !matcher.matches(r, e, view)) continue;
       if (options.bundle != null) options.bundle.coverage.hit("hub", Json.string(r.get("name")));
       String id = Json.string(r.get("name")),
           group = group(e, Json.string(r.get("groupby"))),
@@ -189,15 +190,11 @@ final class Upstream {
           if (options.bundle != null && options.bundle.requests != null) a.put("id", b.bundleID);
           if (evidence != null) evidence.attach(a, b.samples);
           if (id.equals("crowdsecurity/http-technology-probing"))
-            a.put(
-                "metadata",
-                Json.map("target_technology", lookupTag("technology_probing.json", view.full())));
-          if (id.equals("crowdsecurity/http-cve-probing"))
-            for (var row : rows("trendy_cves_uris.json"))
-              if (view.full().contains(Json.string(row.get("uri")))) {
-                a.put("metadata", Json.map("cve", row.get("cve")));
-                break;
-              }
+            a.put("metadata", Json.map("target_technology", technologyTag(view.full())));
+          if (id.equals("crowdsecurity/http-cve-probing")) {
+            var probe = matchingCve(view.full());
+            if (probe != null) a.put("metadata", Json.map("cve", probe.cve()));
+          }
           alerts.add(a);
         }
         if (blackhole > 0)

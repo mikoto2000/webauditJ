@@ -14,5 +14,8 @@ public final class Options {
   /** Called synchronously while streaming input. */
   public java.util.function.Consumer<InputProgress> progress;
 
+  /** Called synchronously when report generation advances to a new stage. */
+  public java.util.function.Consumer<String> reportProgress;
+
   BundleCapture bundle;
 }

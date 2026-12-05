@@ -15,7 +15,16 @@ public final class Main {
   public static void main(String[] args) {
     var out = new BufferedWriter(new OutputStreamWriter(System.out, StandardCharsets.UTF_8));
     var err = new BufferedWriter(new OutputStreamWriter(System.err, StandardCharsets.UTF_8));
-    int code = run(args, out, err);
+    boolean batch = args.length > 0 && !Set.of("watch", "geoip").contains(args[0]);
+    int code =
+        run(
+            args,
+            out,
+            err,
+            System.getenv(),
+            legacyDirectory(),
+            null,
+            batch && Terminal.stderrIsTerminal());
     try {
       out.flush();
       err.flush();
@@ -66,8 +75,13 @@ public final class Main {
     @CommandLine.Option(names = "--max-spool-bytes")
     long maxSpool = 1L << 30;
 
-    @CommandLine.Option(names = "--max-report-bytes")
-    long maxReport = 1L << 30;
+    @CommandLine.Option(
+        names = "--max-report-bytes",
+        paramLabel = "BYTES",
+        description =
+            "Limit artifact bytes. Directory reports default to unlimited and may use substantial"
+                + " disk space. The standalone HTML default is 1073741824 bytes (1 GiB).")
+    long maxReport;
 
     @CommandLine.Option(names = "-o", paramLabel = "PATH")
     Path output;
@@ -82,8 +96,13 @@ public final class Main {
 
     @CommandLine.Option(
         names = {"--verbose", "-verbose"},
-        description = "Show input progress and file-level diagnostics on stderr")
+        description = "Show file-level diagnostics on stderr, including with --no-progress")
     boolean verbose;
+
+    @CommandLine.Option(
+        names = "--no-progress",
+        description = "Hide progress (shown by default when stderr is a terminal)")
+    boolean noProgress;
 
     @CommandLine.Option(names = {"--version", "-version"})
     boolean version;
@@ -134,6 +153,17 @@ public final class Main {
       Map<String, String> environment,
       Path legacy,
       GeoSource source) {
+    return run(args, out, err, environment, legacy, source, false);
+  }
+
+  static int run(
+      String[] args,
+      Writer out,
+      Writer err,
+      Map<String, String> environment,
+      Path legacy,
+      GeoSource source,
+      boolean terminal) {
     try {
       if (args.length > 0 && args[0].equals("watch"))
         return WatchCommand.run(
@@ -213,11 +243,14 @@ public final class Main {
         return 2;
       }
       String mode = !a.format.isEmpty() ? a.format : a.output == null ? "summary" : "html";
+      if (command.getParseResult().hasMatchedOption("--max-report-bytes")
+          && (a.maxReport < 1 || a.maxReport > (1L << 50))) {
+        line(err, "--max-report-bytes requires a positive byte limit up to " + (1L << 50));
+        return 2;
+      }
       if ((a.reportDir != null || mode.equals("html"))
           && (a.maxSpool < 1
               || a.maxSpool > (1L << 50)
-              || a.maxReport < 1
-              || a.maxReport > (1L << 50)
               || a.inputs.size() > a.maxKeys)) {
         line(err, "Invalid investigation resource limits");
         return 2;
@@ -257,7 +290,8 @@ public final class Main {
         o.errorTimezone = a.timezone;
         o.logRegex = a.regex;
         o.geoIP = geo;
-        if (a.verbose) o.progress = new InputProgressDisplay(err);
+        boolean showProgress = terminal && !a.noProgress;
+        if (showProgress) o.progress = new InputProgressDisplay(err);
         var bundle = new BundleOptions();
         bundle.title = a.reportTitle;
         bundle.system = a.system;
@@ -270,8 +304,14 @@ public final class Main {
         bundle.maxOutputBytes = a.maxReport;
         bundle.warnings.addAll(geoWarnings);
         if (a.reportDir != null) {
-          var common = Bundle.generate(a.inputs, a.reportDir, o, bundle);
-          Reports.write(out, Json.obj(common.get("analysis")), "summary");
+          Map<String, Object> common;
+          try (var stages = showProgress ? new ReportProgressDisplay(err) : null) {
+            o.reportProgress = stages;
+            common = Bundle.generate(a.inputs, a.reportDir, o, bundle);
+          }
+          var analysis = Json.obj(common.get("analysis"));
+          if (a.verbose) writeFileDiagnostics(err, analysis);
+          Reports.write(out, analysis, "summary");
           line(out, "\nReport directory: " + Reports.terminal(a.reportDir.toString()));
           return Json.bool(common.get("complete")) ? 0 : 1;
         }
@@ -295,17 +335,7 @@ public final class Main {
           Engine.warn(report, warning);
           line(err, Reports.terminal(warning));
         }
-        if (a.verbose)
-          for (var file : Json.rows(report.get("files")))
-            line(
-                err,
-                Reports.terminal(Json.string(file.get("path")))
-                    + ": "
-                    + file.get("parsed")
-                    + " parsed, "
-                    + file.get("unparsed")
-                    + " unparsed "
-                    + Reports.terminal(Json.string(file.get("error"))));
+        if (a.verbose) writeFileDiagnostics(err, report);
         if (a.output != null) {
           Writer file;
           try {
@@ -336,6 +366,20 @@ public final class Main {
       }
       return 1;
     }
+  }
+
+  private static void writeFileDiagnostics(Writer err, Map<String, Object> report)
+      throws IOException {
+    for (var file : Json.rows(report.get("files")))
+      line(
+          err,
+          Reports.terminal(Json.string(file.get("path")))
+              + ": "
+              + file.get("parsed")
+              + " parsed, "
+              + file.get("unparsed")
+              + " unparsed "
+              + Reports.terminal(Json.string(file.get("error"))));
   }
 
   @FunctionalInterface

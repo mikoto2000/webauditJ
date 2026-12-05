@@ -21,30 +21,45 @@ final class BundleMask {
       Pattern.compile("(?i)\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+");
 
   static String controls(String value) {
-    var out = new StringBuilder();
-    value
-        .codePoints()
-        .forEach(cp -> {
-          if (Character.getType(cp) == Character.CONTROL
-              || cp == 0x061c
-              || cp == 0x200e
-              || cp == 0x200f
-              || cp >= 0x202a && cp <= 0x202e
-              || cp >= 0x2066 && cp <= 0x2069)
-            out.append(String.format(Locale.ROOT, "\\u%04X", cp));
-          else out.appendCodePoint(cp);
-        });
+    int asciiEnd = 0;
+    while (asciiEnd < value.length()
+        && value.charAt(asciiEnd) >= ' '
+        && value.charAt(asciiEnd) <= '~') asciiEnd++;
+    if (asciiEnd == value.length()) return value;
+
+    var out = new StringBuilder(value.length()).append(value, 0, asciiEnd);
+    for (int i = asciiEnd; i < value.length(); ) {
+      int cp = value.codePointAt(i);
+      if (Character.getType(cp) == Character.CONTROL
+          || cp == 0x061c
+          || cp == 0x200e
+          || cp == 0x200f
+          || cp >= 0x202a && cp <= 0x202e
+          || cp >= 0x2066 && cp <= 0x2069) out.append(String.format(Locale.ROOT, "\\u%04X", cp));
+      else out.appendCodePoint(cp);
+      i += Character.charCount(cp);
+    }
     return out.toString();
   }
 
   static String text(String value, boolean redact) {
     String s = controls(value);
     if (!redact) return s;
-    s = SECRET_JSON.matcher(s).replaceAll("$1\"[REDACTED]\"");
-    s = QUERY.matcher(s).replaceAll("$1[REDACTED]");
-    s = PAIR.matcher(s).replaceAll("$1[REDACTED]");
-    s = HEADER.matcher(s).replaceAll("$1[REDACTED]");
-    return BEARER.matcher(s).replaceAll("$1 [REDACTED]");
+    if (s.indexOf(':') >= 0 && s.indexOf('"') >= 0)
+      s = SECRET_JSON.matcher(s).replaceAll("$1\"[REDACTED]\"");
+    if (s.indexOf('=') >= 0 || s.contains("%3")) s = QUERY.matcher(s).replaceAll("$1[REDACTED]");
+    if (s.indexOf('=') >= 0) s = PAIR.matcher(s).replaceAll("$1[REDACTED]");
+
+    // All control whitespace is escaped above. Leave Unicode case folding to RE2.
+    boolean header = s.indexOf(':') >= 0;
+    boolean bearer = s.indexOf(' ') >= 0 && (s.indexOf('B') >= 0 || s.indexOf('b') >= 0);
+    if (!header && !bearer) return s;
+    String folded = SourcePattern.input(s);
+    if (header && (folded == null || folded.contains("cookie") || folded.contains("authorization")))
+      s = HEADER.matcher(s).replaceAll("$1[REDACTED]");
+    if (bearer && (folded == null || folded.contains("bearer") || folded.contains("basic")))
+      s = BEARER.matcher(s).replaceAll("$1 [REDACTED]");
+    return s;
   }
 
   static boolean trusted(String key) {

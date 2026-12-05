@@ -19,9 +19,14 @@ final class RobustStats {
     if (count < 20) return false;
     if (count > scratch.length)
       throw new IllegalArgumentException("baseline exceeds scratch capacity");
+    double min = Double.POSITIVE_INFINITY;
+    for (int i = 0; i < count; i++) min = Math.min(min, base.get(i));
+    // The median cannot be smaller than the least observed size.
+    if (value <= min + floor) return false;
     for (int i = 0; i < count; i++) scratch[i] = base.get(i);
     Arrays.sort(scratch, 0, count);
     double m = sortedMedian(scratch, count);
+    if (value <= m + floor || value <= m * ratio) return false;
     for (int i = 0; i < count; i++) scratch[i] = Math.abs(base.get(i) - m);
     Arrays.sort(scratch, 0, count);
     double mad = sortedMedian(scratch, count);

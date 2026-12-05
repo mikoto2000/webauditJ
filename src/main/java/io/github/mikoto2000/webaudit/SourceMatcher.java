@@ -12,7 +12,16 @@ final class SourceMatcher {
   static final Map<String, Object> AURA = Json.obj(Json.resource("upstream/aura.json"));
   static final Map<String, Object> SOURCES = Json.obj(Json.resource("upstream/manifest.json"));
   private static final Map<String, List<String>> LISTS = new HashMap<>();
-  private static final Map<String, List<Map<String, Object>>> LOOKUPS = new HashMap<>();
+
+  private record TechnologyPattern(String pattern, String tag) {}
+
+  record CveProbe(String uri, String cve) {}
+
+  private static final Map<String, String> EXACT_TECHNOLOGY = new HashMap<>();
+  private static final List<TechnologyPattern> CONTAINS_TECHNOLOGY = new ArrayList<>();
+  private static final List<TechnologyPattern> REGEX_TECHNOLOGY = new ArrayList<>();
+  private static final List<CveProbe> CVE_PROBES = new ArrayList<>();
+  private final Map<String, Boolean> badUserAgents = new HashMap<>();
   private static final Map<String, SourcePattern> REGEX =
       new java.util.concurrent.ConcurrentHashMap<>();
   private static final Map<String, List<String>> UPPER_LISTS = new HashMap<>();
@@ -50,15 +59,26 @@ final class SourceMatcher {
     }
     LISTS.forEach((name, values) ->
         UPPER_LISTS.put(name, values.stream().map(SourceMatcher::upper).toList()));
-    for (String name : List.of("technology_probing.json", "trendy_cves_uris.json"))
-      LOOKUPS.put(name, LISTS.get(name).stream().map(Json::object).toList());
+    for (String line : LISTS.get("technology_probing.json")) {
+      var row = Json.object(line);
+      var pattern =
+          new TechnologyPattern(Json.string(row.get("pattern")), Json.string(row.get("tag")));
+      switch (Json.string(row.get("type"))) {
+        case "equals" -> EXACT_TECHNOLOGY.put(pattern.pattern, pattern.tag);
+        case "contains" -> CONTAINS_TECHNOLOGY.add(pattern);
+        case "regex" -> REGEX_TECHNOLOGY.add(pattern);
+        default -> {}
+      }
+    }
+    for (String line : LISTS.get("trendy_cves_uris.json")) {
+      var row = Json.object(line);
+      CVE_PROBES.add(new CveProbe(Json.string(row.get("uri")), Json.string(row.get("cve"))));
+    }
     for (String name : List.of("bad_user_agents.regex.txt", "thinkphp_cve_2018-20062.txt"))
       for (String p : LISTS.get(name)) REGEX.put(p, new SourcePattern(p));
     for (var r : Json.rows(AURA.get("signatures")))
       REGEX.put("(?i)" + r.get("pattern"), new SourcePattern("(?i)" + r.get("pattern")));
   }
-
-  private SourceMatcher() {}
 
   private static List<Map<String, Object>> loadRules() {
     return Json.rows(Json.resource("upstream/hub.json")).stream()
@@ -222,36 +242,36 @@ final class SourceMatcher {
     return LISTS.get(name).stream().anyMatch(s::endsWith);
   }
 
-  static boolean lookup(String name, String s, String key) {
-    if (key.isEmpty()) return !lookupTag(name, s).isEmpty();
-    return LOOKUPS.get(name).stream().anyMatch(r -> s.contains(Json.string(r.get(key))));
-  }
-
-  static List<Map<String, Object>> rows(String name) {
-    return LOOKUPS.get(name);
-  }
-
-  static String lookupTag(String name, String s) {
-    String tag = "";
-    var rows = LOOKUPS.get(name);
-    for (var row : rows)
-      if ("equals".equals(row.get("type")) && s.equals(row.get("pattern")))
-        tag = Json.string(row.get("tag"));
+  static String technologyTag(String request) {
+    String tag = EXACT_TECHNOLOGY.getOrDefault(request, "");
     if (!tag.isEmpty()) return tag;
     int pos = -1;
-    for (var row : rows)
-      if ("contains".equals(row.get("type"))) {
-        int i = s.indexOf(Json.string(row.get("pattern")));
-        if (i >= 0 && (pos < 0 || i < pos)) {
-          pos = i;
-          tag = Json.string(row.get("tag"));
-        }
+    for (var candidate : CONTAINS_TECHNOLOGY) {
+      int index = request.indexOf(candidate.pattern);
+      if (index >= 0 && (pos < 0 || index < pos)) {
+        pos = index;
+        tag = candidate.tag;
       }
+    }
     if (!tag.isEmpty()) return tag;
-    for (var row : rows)
-      if ("regex".equals(row.get("type")) && re(Json.string(row.get("pattern")), s))
-        return Json.string(row.get("tag"));
+    for (var candidate : REGEX_TECHNOLOGY) if (re(candidate.pattern, request)) return candidate.tag;
     return "";
+  }
+
+  static CveProbe matchingCve(String request) {
+    for (var probe : CVE_PROBES) if (request.contains(probe.uri)) return probe;
+    return null;
+  }
+
+  boolean badUserAgent(String value) {
+    Boolean cached = badUserAgents.get(value);
+    if (cached != null) return cached;
+    boolean matched = matchPatterns("bad_user_agents.regex.txt", value);
+    if (value.length() <= 4096 && byteLength(value) <= 4096) {
+      if (badUserAgents.size() == 64) badUserAgents.clear();
+      badUserAgents.put(value, matched);
+    }
+    return matched;
   }
 
   static String unescape(String s, boolean query) {
@@ -270,7 +290,7 @@ final class SourceMatcher {
     return Utf8.decode(out.toByteArray());
   }
 
-  static boolean matches(Map<String, Object> r, Event e, View v) {
+  boolean matches(Map<String, Object> r, Event e, View v) {
     if (!e.logType.equals("http_access-log") && !e.logType.equals("http_error-log")) return false;
     String full = v.full(),
         req = v.req(),
@@ -369,7 +389,7 @@ final class SourceMatcher {
       case "http-apiscp-bf" ->
           access && verb.equals("POST") && status == 200 && starts(full, "/apps/login");
       case "http-backdoors-attempts" -> listExact("backdoors.txt", filename);
-      case "http-bad-user-agent" -> matchPatterns("bad_user_agents.regex.txt", sourceUA(e));
+      case "http-bad-user-agent" -> badUserAgent(sourceUA(e));
       case "http-bf-wordpress_bf" ->
           access && filename.equals("wp-login.php") && verb.equals("POST") && status == 200;
       case "http-bf-wordpress_bf_xmlrpc" ->
@@ -378,7 +398,7 @@ final class SourceMatcher {
       case "http-cve-2021-41773" ->
           contains(upper, "/.%2E/.%2E/") || contains(upper, "/%2E%2E/%2E%2E");
       case "http-cve-2021-42013" -> contains(upper, "/%%32%65%%32%65/");
-      case "http-cve-probing" -> denied && lookup("trendy_cves_uris.json", full, "uri");
+      case "http-cve-probing" -> denied && matchingCve(full) != null;
       case "http-dos-bypass-cache" -> access && !isStatic && re("^[0-9]{7,12}$", args);
       case "http-dos-invalid-http-versions" ->
           !s(e.protocol).isEmpty()
@@ -424,7 +444,7 @@ final class SourceMatcher {
                       .anyMatch(lower::contains));
       case "http-sensitive-files" -> listSuffix("sensitive_data.txt", req);
       case "http-sqli-probbing-detection" -> listContains("sqli_probe_patterns.txt", args, true);
-      case "http-technology-probing" -> denied && lookup("technology_probing.json", full, "");
+      case "http-technology-probing" -> denied && !technologyTag(full).isEmpty();
       case "http-wordpress-scan" ->
           denied && re("(?i)(/wp-.*\\.php|/wp-content/plugins/.*\\.(txt|md))$", lower(req));
       case "http-wordpress_user-enum" -> access && contains(upper(args), "AUTHOR=");

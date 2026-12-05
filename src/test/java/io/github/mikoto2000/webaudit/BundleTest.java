@@ -66,7 +66,7 @@ class BundleTest {
             .anyMatch(row -> "failed".equals(row.get("status"))));
     var privateOptions = new Options();
     privateOptions.logRegex = "(?P<ip>\\S+) (?P<time>SECRET) (?P<target>\\S+)";
-    var settings = Bundle.settings(privateOptions, new BundleOptions());
+    var settings = Bundle.settings(privateOptions, new BundleOptions(), 0);
     assertFalse(Json.MAPPER.writeValueAsString(settings).contains("SECRET"));
     assertNotNull(settings.get("custom_regex_sha256"));
   }

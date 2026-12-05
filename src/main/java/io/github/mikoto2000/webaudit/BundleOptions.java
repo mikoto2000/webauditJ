@@ -10,11 +10,16 @@ public final class BundleOptions {
       purpose = "",
       investigator = "",
       language = "ja";
-  public long maxSpoolBytes = 1L << 30, maxOutputBytes = 1L << 30;
+  static final long DEFAULT_STANDALONE_LIMIT = 1L << 30;
+  public long maxSpoolBytes = 1L << 30;
+
+  /** Zero allows directory reports to use as much space as their artifacts require. */
+  public long maxOutputBytes;
+
   public boolean includeSensitiveEvidence;
   public final List<String> warnings = new ArrayList<>();
 
-  Map<String, Object> map() {
+  Map<String, Object> map(long outputLimit) {
     return Json.map(
         "title",
         title,
@@ -31,7 +36,7 @@ public final class BundleOptions {
         "max_spool_bytes",
         maxSpoolBytes,
         "max_output_bytes",
-        maxOutputBytes,
+        outputLimit,
         "include_sensitive_evidence",
         includeSensitiveEvidence);
   }

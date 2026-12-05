@@ -18,7 +18,9 @@ final class RequestSpool implements AutoCloseable {
     path = Files.createTempFile(dir, ".requests-", "");
     this.limit = limit;
     try {
-      out = new BufferedOutputStream(Files.newOutputStream(path, StandardOpenOption.WRITE), 65536);
+      out =
+          new BufferedOutputStream(
+              Files.newOutputStream(path, StandardOpenOption.WRITE), 128 << 10);
     } catch (IOException e) {
       try {
         Files.delete(path);

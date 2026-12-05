@@ -1,5 +1,27 @@
 # 報告書生成の性能・資源使用量（Java）
 
+
+## v2.3.2 の CLI 比較
+
+Windows x64 と OpenJDK 25（`-Xmx1g`）で、6,000 行の合成 Apache ログを処理しました。32 個の送信元 IP と 31 種類の商品パスを使い、20 行ごとに機密ファイルへのアクセスを含めています。入力の SHA-256 は `cb78b861896da091b32e36976a7e34b0762eee122a3c1d0e00426001ffce5e92` です。
+
+| 処理 | v2.3.1（秒、各回） | v2.3.2（秒、各回） |
+| --- | ---: | ---: |
+| 通常解析（JSON 出力） | 2.066、2.443 | 2.207、1.869 |
+| レポート一式（両版とも上限 1 GiB） | 8.019、11.982 | 6.875、8.369 |
+| レポート一式（出力上限なし） | — | 7.007 |
+
+同じ上限で旧・新・新・旧の順に実行し、CLI 起動から終了までを計りました。容量上限なしは追加の 1 回です。両版で全 6,000 行を解析し、通常解析 JSON は版と実行時刻をそろえると一致しました。レポート一式では出力上限の有無を含め、全 50 個の CSV の SHA-256 と集計・セッション情報が一致しました。
+
+Go 版の約 41 万行の Apache ログによる計測と再現手順は移植元にあります。[通常解析の測定](https://github.com/mikoto2000/webaudit/blob/v2.3.2/docs/performance.md)・[レポート生成の測定](https://github.com/mikoto2000/webaudit/blob/v2.3.2/docs/reporting/performance.md)
+
+コードの実行時間を調べる場合は、Java Flight Recorder で手元のログを使ったプロファイルを採取できます。
+
+```powershell
+java '-XX:StartFlightRecording=settings=profile,filename=report.jfr' -jar target/webauditJ.jar access.log --report-dir profile-report --no-progress
+jfr summary report.jfr
+```
+
 2026-11-24、Windows 11 amd64、JDK 25+36-3489、24論理CPU、各プロセス`-Xmx1g`で実測した。各条件1回を順番に実行した開発機の合成ログ測定であり、中央値や本番保証ではない。JVMは条件ごとに新規起動し、事前の解析ウォームアップなし。デスクトップ上の他プロセスの影響も含む。同時に本作業のテストや別の測定を実行しない。Go版の測定はGoリポジトリの同名文書を参照する。
 
 `tools/ReportBenchmark.java`は16個のIP、32パス、1秒ごとの時刻を用い、混在条件だけ5件ごとに`/.env`への404を含める。通常条件にも統計・探索候補が成立し得る。既存既定設定（maxKeys=4096、maxFindings=2000、evidence=32 MiB）、成果物上限256 MiB。baselineは同一コードの従来Engine.analyze経路で、追加bundle処理を無効にする。入力生成時間は除き、解析から成果物の完成・sampler終了までを計る。post-GC測定は経過時間の外である。

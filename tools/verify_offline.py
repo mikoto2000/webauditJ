@@ -5,10 +5,12 @@ IP support, and installs a TSYNC seccomp filter before the application starts.
 Any subsequent socket/connect/send/receive syscall kills the JVM. The guard is
 self-tested. Synthetic fixtures need no external service or provider database.
 """
+import errno
 import hashlib
 import json
 import os
 import platform
+import pty
 import resource
 import shutil
 import signal
@@ -109,6 +111,39 @@ with tempfile.TemporaryDirectory(prefix="webauditJ-offline-") as temporary:
         assert not (destination / "INCOMPLETE").exists() and not list(destination.glob(".requests-*"))
         for artifact in manifest["artifacts"]:
             assert hashlib.sha256((destination / artifact["path"]).read_bytes()).hexdigest() == artifact["sha256"]
+    # A terminal on stderr must show progress even when stdout goes to a pipe.
+    for disabled in (False, True):
+        destination = base / ("terminal-" + str(disabled))
+        master, slave = pty.openpty()
+        try:
+            args = [str(log), "--report-dir", str(destination), "--verbose"]
+            if disabled:
+                args.append("--no-progress")
+            result = subprocess.run([*guard_args, "-jar", str(app), *args],
+                                    cwd="/", env=env, preexec_fn=disable_core, stdout=subprocess.PIPE,
+                                    stderr=slave, text=True, timeout=60)
+        finally:
+            os.close(slave)
+            terminal_log = bytearray()
+            try:
+                while data := os.read(master, 4096):
+                    terminal_log.extend(data)
+            except OSError as ex:
+                if ex.errno != errno.EIO:
+                    raise
+            finally:
+                os.close(master)
+        assert result.returncode == 0, terminal_log
+        assert (b"Input files [" in terminal_log) != disabled, terminal_log
+        assert (b"Writing CSV files" in terminal_log) != disabled, terminal_log
+        assert (b"Verifying artifacts and writing manifest" in terminal_log) != disabled, terminal_log
+        assert b"access.log: 5 parsed, 0 unparsed" in terminal_log, terminal_log
+        assert "Input files [" not in result.stdout
+        count += 1
+    redirected = run([str(log), "--format", "json", "--verbose"])
+    assert json.loads(redirected.stdout)["requests"] == 5
+    assert "access.log: 5 parsed, 0 unparsed" in redirected.stderr
+    assert "Input files [" not in redirected.stderr
     # Foreground watch, state save/restore and local GeoIP under the same syscall guard.
     for extra in [[], explicit]:
         for attempt in range(2):
