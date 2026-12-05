@@ -613,58 +613,63 @@ final class BundleRequests {
       for (String aspect :
           aspectRules.getOrDefault(BundleCoverage.key(group.engine(), group.rule()), List.of()))
         aspectDetections.merge(aspect, 1L, Long::sum);
+    var sessions = new BundleSessions();
     long[] totals = new long[3];
     writer.csv(
         "suspicious-requests.csv",
         REQUEST_HEADERS,
         write ->
-            spool.scan(snapshot -> {
-              var e = event(snapshot);
-              var matches = match(snapshot, e, index);
-              if (!matches.direct.isEmpty()) {
-                totals[0]++;
-                capture.statistics.suspicious(snapshot, e);
-                write.accept(requestRow(snapshot, e, matches, quality));
-              }
-              if (!matches.related.isEmpty()) totals[1]++;
-              var seenDirect = new HashSet<String>();
-              var seenRelated = new HashSet<String>();
-              var seenAspects = new HashSet<String>();
-              var seenRelatedAspects = new HashSet<String>();
-              var seenFindings = new HashMap<String, Integer>();
-              for (int flag : new int[] {1, 2})
-                for (var association : flag == 1 ? matches.direct : matches.related) {
-                  var row = association.row;
-                  String key =
-                      BundleCoverage.key((String) row.get("engine"), (String) row.get("rule_id"));
-                  if (flag == 1) seenDirect.add(key);
-                  else seenRelated.add(key);
-                  if (association.group != null) {
-                    association.group.metrics.observe(e, flag == 1, flag == 2);
-                    String field = flag == 1 ? "request_count" : "related_request_count";
-                    row.put(field, Json.number(row.get(field)) + 1);
-                  } else if (flag == 1) totals[2]++;
-                  for (String aspect : aspectRules.getOrDefault(key, List.of())) {
-                    (flag == 1 ? seenAspects : seenRelatedAspects).add(aspect);
-                    if (association.group == null && flag == 1)
-                      aspectDetections.merge(aspect, 1L, Long::sum);
+            spool.scan(
+                snapshot -> {
+                  var e = event(snapshot);
+                  var matches = match(snapshot, e, index);
+                  sessions.observe(e, Json.string(snapshot.get("request_id")), matches);
+                  if (!matches.direct.isEmpty()) {
+                    totals[0]++;
+                    capture.statistics.suspicious(snapshot, e);
+                    write.accept(requestRow(snapshot, e, matches, quality));
                   }
-                  for (String fid : strings(row.get("finding_ids"))) {
-                    seenFindings.merge(fid, flag, (a, b) -> a | b);
-                    if (association.group == null && flag == 1 && findings.containsKey(fid))
-                      findings.get(fid).detections++;
+                  if (!matches.related.isEmpty()) totals[1]++;
+                  var seenDirect = new HashSet<String>();
+                  var seenRelated = new HashSet<String>();
+                  var seenAspects = new HashSet<String>();
+                  var seenRelatedAspects = new HashSet<String>();
+                  var seenFindings = new HashMap<String, Integer>();
+                  for (int flag : new int[] {1, 2})
+                    for (var association : flag == 1 ? matches.direct : matches.related) {
+                      var row = association.row;
+                      String key =
+                          BundleCoverage.key(
+                              (String) row.get("engine"), (String) row.get("rule_id"));
+                      if (flag == 1) seenDirect.add(key);
+                      else seenRelated.add(key);
+                      if (association.group != null) {
+                        association.group.metrics.observe(e, flag == 1, flag == 2);
+                        String field = flag == 1 ? "request_count" : "related_request_count";
+                        row.put(field, Json.number(row.get(field)) + 1);
+                      } else if (flag == 1) totals[2]++;
+                      for (String aspect : aspectRules.getOrDefault(key, List.of())) {
+                        (flag == 1 ? seenAspects : seenRelatedAspects).add(aspect);
+                        if (association.group == null && flag == 1)
+                          aspectDetections.merge(aspect, 1L, Long::sum);
+                      }
+                      for (String fid : strings(row.get("finding_ids"))) {
+                        seenFindings.merge(fid, flag, (a, b) -> a | b);
+                        if (association.group == null && flag == 1 && findings.containsKey(fid))
+                          findings.get(fid).detections++;
+                      }
+                    }
+                  for (String key : seenDirect) counts.merge(key, 1L, Long::sum);
+                  for (String key : seenRelated) relatedCounts.merge(key, 1L, Long::sum);
+                  for (String key : seenAspects) aspectCounts.merge(key, 1L, Long::sum);
+                  for (String key : seenRelatedAspects) relatedAspects.merge(key, 1L, Long::sum);
+                  for (var entry : seenFindings.entrySet()) {
+                    var metrics = findings.get(entry.getKey());
+                    if (metrics != null)
+                      metrics.observe(e, (entry.getValue() & 1) != 0, (entry.getValue() & 2) != 0);
                   }
-                }
-              for (String key : seenDirect) counts.merge(key, 1L, Long::sum);
-              for (String key : seenRelated) relatedCounts.merge(key, 1L, Long::sum);
-              for (String key : seenAspects) aspectCounts.merge(key, 1L, Long::sum);
-              for (String key : seenRelatedAspects) relatedAspects.merge(key, 1L, Long::sum);
-              for (var entry : seenFindings.entrySet()) {
-                var metrics = findings.get(entry.getKey());
-                if (metrics != null)
-                  metrics.observe(e, (entry.getValue() & 1) != 0, (entry.getValue() & 2) != 0);
-              }
-            }));
+                }));
+    report.put("session_evidence", sessions.export(writer, spool.truncated));
     writer.csv(
         "related-requests.csv",
         REQUEST_HEADERS,

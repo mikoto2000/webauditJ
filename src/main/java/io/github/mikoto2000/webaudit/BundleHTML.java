@@ -147,6 +147,13 @@ final class BundleHTML {
     var stats = Json.obj(report.get("statistics"));
     var metadata = Json.obj(report.get("metadata"));
     model.put("r", report);
+    BundlePresentation.inputSummaries(model, report);
+    var byTarget = new HashMap<String, List<Map<String, Object>>>();
+    var sessionEvidence = Json.obj(report.getOrDefault("session_evidence", Map.of()));
+    for (var session : BundleCoverage.rows(sessionEvidence.get("sessions")))
+      for (var id : BundleRequests.strings(session.get("target_ids")))
+        byTarget.computeIfAbsent(id, key -> new ArrayList<>()).add(session);
+    model.put("sessionsByTarget", byTarget);
     model.put("lang", metadata.get("language"));
     model.put(
         "title",

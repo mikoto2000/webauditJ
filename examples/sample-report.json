@@ -1,8 +1,8 @@
 {
   "schema" : "webaudit/2",
-  "version" : "2.1.1",
+  "version" : "2.3.1",
   "rules_version" : "2026.11.20.2",
-  "analyzed_at" : "2026-11-27T12:17:53.9535307Z",
+  "analyzed_at" : "2026-12-05T04:34:01.2515069Z",
   "warnings" : [ "Request bodies and response contents are unavailable; authentication results and compromise cannot be verified", "Client address is the recorded peer; forwarded headers are untrusted and proxy topology is unknown", "Too few IP peers for request/error-rate statistical inference", "Missing referer in 9 parsed requests reduces related detection coverage" ],
   "partial" : false,
   "files" : [ {

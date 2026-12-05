@@ -24,6 +24,9 @@ final class StandaloneReport {
     try {
       Path target = temporary.resolve("report");
       var common = Bundle.generate(paths, target, options, bundle);
+      if (Json.bool(common.get("output_limited")))
+        throw new IOException(
+            "Standalone report byte limit exceeded; use --report-dir for a partial report");
       String page =
           embed(
               Files.readString(target.resolve("technical-report.html")),

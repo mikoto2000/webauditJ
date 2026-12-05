@@ -1,0 +1,4 @@
+timestamp,relation,method,request_uri,status_code,source_file,source_line,request_id,source_ip,user_agent,direct_target_ids,related_target_ids
+2026-11-01T00:00:11Z,direct,GET,/a/../../etc/passwd,404,F:\project\webauditJ\examples\sample.log,6,REQ-428881c6d1eeefd7783d3bc3de5eb1c4,192.0.2.30,BrowserC,WA-53546a87d8946592;DET-3f3155956d35ab191969098eb3f28b05,DET-4c4a76ae2d2b61d4f67160e36b94f12b
+2026-11-01T00:00:12Z,direct,GET,/a/../../etc/passwd,404,F:\project\webauditJ\examples\sample.log,7,REQ-033bc7627f85da7cd7970ef8c3e3394e,192.0.2.30,BrowserC,WA-53546a87d8946592;DET-3f3155956d35ab191969098eb3f28b05,DET-4c4a76ae2d2b61d4f67160e36b94f12b
+2026-11-01T00:00:13Z,direct,GET,/a/../../etc/passwd,404,F:\project\webauditJ\examples\sample.log,8,REQ-e07e1855083799c332b2a3ed546c2642,192.0.2.30,BrowserC,WA-53546a87d8946592;DET-3f3155956d35ab191969098eb3f28b05,DET-4c4a76ae2d2b61d4f67160e36b94f12b

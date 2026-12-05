@@ -5,6 +5,72 @@ import java.util.*;
 
 /** Shared facts, inferences and recommendations for HTML, JSON and CSV. */
 final class BundlePresentation {
+  static void inputSummaries(Map<String, Object> model, Map<String, Object> report) {
+    boolean ja = "ja".equals(Json.obj(report.get("metadata")).get("language"));
+    var tr = new ReportLanguage(ja ? "ja" : "en");
+    var summary = Json.obj(report.get("summary"));
+    String reading =
+        String.format(
+            Locale.ROOT,
+            ja
+                ? "観測 %d 行、解析済み %d 行、未解析 %d 行、除外 %d 行。"
+                : "Observed %d lines, parsed %d, unparsed %d, excluded %d.",
+            Json.number(summary.get("total_lines")),
+            Json.number(summary.get("parsed_lines")),
+            Json.number(summary.get("unparsed_lines")),
+            Json.number(summary.get("excluded_lines")));
+    long failures =
+        BundleCoverage.rows(report.get("inventory")).stream()
+            .filter(r -> !Json.string(r.get("error")).isEmpty() || "failed".equals(r.get("status")))
+            .count();
+    if (failures > 0)
+      reading +=
+          String.format(
+              Locale.ROOT,
+              ja ? " 読み取りに問題があった入力は %d 件です。" : " Input files with read errors: %d.",
+              failures);
+    model.put("readingSummary", reading);
+    String scope =
+        Json.bool(report.get("complete"))
+            ? (ja ? "受領した入力の処理は完了しました。" : "Processing of the supplied input completed.")
+            : (ja ? "今回の処理は一部に限られました。" : "Processing was incomplete for this run.");
+    var fields = new TreeSet<String>();
+    var analysis = Json.obj(report.get("analysis"));
+    Json.obj(analysis.getOrDefault("missing_fields", Map.of()))
+        .forEach(
+            (k, v) -> {
+              if (Json.number(v) > 0) fields.add(tr.text(k) + " (" + v + ")");
+            });
+    if (!fields.isEmpty())
+      scope +=
+          (ja ? " 解析済みの行で不足した項目と行数：" : " Fields missing from parsed lines (counts): ")
+              + String.join(", ", fields)
+              + ".";
+    var warnings =
+        Set.of(
+            "Distinct-value limit reached; diversity counts are lower bounds",
+            "Tracked-key limit reached; behavior/statistical coverage is incomplete",
+            "Signal limit reached; findings are incomplete",
+            "Hourly span exceeds bounded baseline; hourly anomalies withheld",
+            "Private request spool byte limit reached; full request export is incomplete");
+    for (String warning : BundleRequests.strings(analysis.get("warnings")))
+      if (warnings.contains(warning)) scope += " " + tr.text(warning);
+    if (Json.bool(Json.obj(report.getOrDefault("statistics", Map.of())).get("truncated")))
+      scope +=
+          " "
+              + tr.text(
+                  "Statistics detail limit reached; inspect other buckets, unique-IP quality and"
+                      + " truncated labels");
+    if (Json.bool(report.get("recommendations_truncated")))
+      scope += " " + tr.text("Recommendation limit reached; recommendations are incomplete");
+    model.put(
+        "analysisScope",
+        scope
+            + (ja
+                ? " 判定できる範囲は、記録された項目と検出条件に依存します。"
+                : " Detection coverage depends on the recorded fields and applicable rules."));
+  }
+
   static List<Map<String, Object>> rows(Object value) {
     return BundleCoverage.rows(value);
   }

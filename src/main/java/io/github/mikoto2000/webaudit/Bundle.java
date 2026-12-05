@@ -326,22 +326,7 @@ public final class Bundle {
                     Boolean.toString(!capture.diagnosticsTruncated));
             });
       }
-      var log =
-          new StringBuilder(
-              "WebAuditJ "
-                  + Engine.VERSION
-                  + "\nStarted: "
-                  + started
-                  + "\nFinished: "
-                  + report.get("finished_at")
-                  + "\nStatus: "
-                  + report.get("status")
-                  + "\n");
-      for (Object warning : (List<?>) analysis.get("warnings"))
-        log.append(BundleMask.text(warning.toString(), !b.includeSensitiveEvidence)).append('\n');
-      writer.text("diagnostics/execution-log.txt", log.toString());
-      writer.json("report.json", report);
-      audience.write(writer);
+      audience.writeCSVs(writer);
       var manifest =
           Json.map(
               "decision_rules_version",
@@ -375,13 +360,88 @@ public final class Bundle {
               "warnings",
               Json.obj(report.get("analysis")).get("warnings"),
               "artifacts",
-              writer.artifacts(),
+              List.of(),
               "artifact_hash_scope",
               "all listed artifacts; manifest excludes its own hash");
-      writer.json("manifest.json", manifest);
+      finish(writer, report, audience, manifest);
       Files.delete(marker);
       return report;
     }
+  }
+
+  private static void documents(
+      BundleWriter writer, Map<String, Object> report, BundleAudience audience, boolean compact)
+      throws IOException {
+    if (compact) {
+      writer.text("executive-summary.html", audience.render("compact.ftlh", true));
+      writer.text("technical-report.html", audience.render("compact.ftlh", false));
+      writer.text("index.html", audience.render("compact-index.ftlh", false));
+      return;
+    }
+    var log =
+        new StringBuilder(
+            "WebAuditJ "
+                + Engine.VERSION
+                + "\nStarted: "
+                + report.get("started_at")
+                + "\nFinished: "
+                + report.get("finished_at")
+                + "\nStatus: "
+                + report.get("status")
+                + "\n");
+    for (Object warning : (List<?>) Json.obj(report.get("analysis")).get("warnings"))
+      log.append(warning.toString()).append('\n');
+    writer.text("diagnostics/execution-log.txt", log.toString());
+    writer.json("report.json", report);
+    audience.write(writer);
+  }
+
+  private static void finish(
+      BundleWriter writer,
+      Map<String, Object> report,
+      BundleAudience audience,
+      Map<String, Object> manifest)
+      throws IOException {
+    boolean limited = writer.csvFiles.stream().anyMatch(BundleWriter.CsvFile::truncated);
+    boolean compact = false;
+    long headers = writer.csvFiles.stream().mapToLong(BundleWriter.CsvFile::headerBytes).sum();
+    while (true) {
+      if (limited) {
+        report.put("output_limited", true);
+        if (!"failed".equals(report.get("status"))) report.put("status", "partial");
+        report.put("complete", false);
+        report.put("evidence_complete", false);
+        Json.obj(report.get("decision_support")).put("analysis_complete", false);
+        var analysis = Json.obj(report.get("analysis"));
+        Engine.warn(
+            analysis,
+            "Report output byte limit reached; inspect CSV export coverage in the HTML reports and"
+                + " manifest");
+        var coverage = writer.csvFiles.stream().map(BundleWriter.CsvFile::coverage).toList();
+        report.put("csv_exports", coverage);
+        manifest.put("csv_exports", coverage);
+        manifest.put("warnings", analysis.get("warnings"));
+        manifest.put("output_limited", true);
+        manifest.put("complete", false);
+      }
+      var measure = new BundleWriter(null, Long.MAX_VALUE);
+      documents(measure, report, audience, compact);
+      var artifacts = new ArrayList<Map<String, Object>>();
+      for (var csv : writer.csvFiles)
+        artifacts.add(BundleWriter.sizedArtifact(csv.path, csv.size()));
+      artifacts.addAll(measure.measured);
+      manifest.put("artifacts", artifacts);
+      measure.json("manifest.json", manifest);
+      if (measure.used <= writer.limit - writer.used) break;
+      if (!limited) limited = true;
+      else if (!compact && measure.used > writer.limit - headers) {
+        compact = true;
+        manifest.put("compact_html", true);
+      } else writer.makeRoom(measure.used);
+    }
+    documents(writer, report, audience, compact);
+    manifest.put("artifacts", writer.artifacts());
+    writer.json("manifest.json", manifest);
   }
 
   static String cell(Map<String, Object> row, String key) {

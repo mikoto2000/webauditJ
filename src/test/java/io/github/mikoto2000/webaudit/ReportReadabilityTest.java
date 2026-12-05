@@ -11,6 +11,39 @@ class ReportReadabilityTest {
   @TempDir Path dir;
 
   @Test
+  void distinguishesObservedLinesFromAnalysisLimitsInBothSummaries() throws Exception {
+    Path input = dir.resolve("observations.log");
+    var lines = new StringBuilder("unparseable line\n");
+    for (int i = 0; i < 80; i++)
+      lines.append(BundleTest.LINE.replace("/.env", "/home/" + i)).append('\n');
+    Files.writeString(input, lines);
+    for (String lang : List.of("ja", "en")) {
+      var options = new BundleOptions();
+      options.language = lang;
+      Path out = dir.resolve(lang + "-partial");
+      var report =
+          Bundle.generate(List.of(input, dir.resolve("absent.log")), out, new Options(), options);
+      for (String name : List.of("executive-summary.html", "technical-report.html")) {
+        String html = Files.readString(out.resolve(name));
+        assertTrue(
+            html.contains(
+                lang.equals("ja")
+                    ? "観測 81 行、解析済み 80 行、未解析 1 行、除外 0 行。"
+                    : "Observed 81 lines, parsed 80, unparsed 1, excluded 0."));
+        assertTrue(
+            html.contains(
+                lang.equals("ja") ? "読み取りに問題があった入力は 1 件です。" : "Input files with read errors: 1."));
+        assertTrue(html.contains("diagnostics/parse-errors.csv"));
+        assertTrue(
+            html.contains(
+                new ReportLanguage(lang)
+                    .text("Distinct-value limit reached; diversity counts are lower bounds")));
+      }
+      assertFalse(Json.bool(report.get("complete")));
+    }
+  }
+
+  @Test
   void guidesReadersFromObservedEvidenceToRequestsAndResultReporting() throws Exception {
     Path input = dir.resolve("access.log");
     Files.writeString(input, BundleTest.LINE + "\n");
